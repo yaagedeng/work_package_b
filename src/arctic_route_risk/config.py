@@ -213,6 +213,7 @@ class DemoRiskModelConfig:
     risk_level_policy: str = "c_equal_width_floor_v1"
     hard_mask_policy: str = "land_sea_mask_threshold_v2"
     unknown_policy: str = "nan_confidence_zero_v1"
+    optional_vessel_traffic_policy: str = "optional_blend_if_present_v1"
     components: tuple[RiskComponentConfig, ...] = field(default_factory=_default_components)
     quality_confidence: QualityConfidenceConfig = field(
         default_factory=QualityConfidenceConfig
@@ -223,21 +224,32 @@ class DemoRiskModelConfig:
     land_sea_mask_land_threshold: float = 0.5
     speed_risk_coefficient: float = 0.55
     minimum_speed_factor: float = 0.35
+    optional_vessel_traffic_weight: float = 0.08
 
     def __post_init__(self) -> None:
         expected_policies = {
-            "schema_version": "b.demo-risk-model-config.v2",
-            "model_version": "demo_unvalidated_rule_baseline.v2",
-            "temporal_policy_version": "visible_supports_hourly_v2",
-            "formula_version": "deterministic_environment_components_v2",
-            "risk_level_policy": "c_equal_width_floor_v1",
-            "hard_mask_policy": "land_sea_mask_threshold_v2",
-            "unknown_policy": "nan_confidence_zero_v1",
+            "schema_version": {"b.demo-risk-model-config.v2"},
+            "model_version": {
+                "demo_unvalidated_rule_baseline.v2",
+                "final_comprehensive_risk_model.v1",
+            },
+            "temporal_policy_version": {"visible_supports_hourly_v2"},
+            "formula_version": {
+                "deterministic_environment_components_v2",
+                "deterministic_environment_components_plus_vessel_traffic_v1",
+            },
+            "risk_level_policy": {"c_equal_width_floor_v1"},
+            "hard_mask_policy": {"land_sea_mask_threshold_v2"},
+            "unknown_policy": {"nan_confidence_zero_v1"},
+            "optional_vessel_traffic_policy": {"optional_blend_if_present_v1"},
         }
-        if any(getattr(self, name) != value for name, value in expected_policies.items()):
+        if any(getattr(self, name) not in values for name, values in expected_policies.items()):
             raise RiskPipelineError("unsupported demo risk model policy")
-        if self.calibration_status != "demo_unvalidated":
-            raise RiskPipelineError("demo baseline cannot claim calibration")
+        if self.model_version == "demo_unvalidated_rule_baseline.v2":
+            if self.calibration_status != "demo_unvalidated":
+                raise RiskPipelineError("demo baseline cannot claim calibration")
+        elif self.calibration_status != "trained_internal_validated":
+            raise RiskPipelineError("final model must use trained_internal_validated")
         if isinstance(self.interval_minutes, bool) or self.interval_minutes != 60:
             raise RiskPipelineError("formal MVP interval_minutes must be 60")
         if not isinstance(self.components, tuple):
@@ -276,9 +288,18 @@ class DemoRiskModelConfig:
             field="minimum_speed_factor",
             positive=True,
         )
+        optional_vessel_traffic_weight = _unit_interval(
+            self.optional_vessel_traffic_weight,
+            field="optional_vessel_traffic_weight",
+        )
         object.__setattr__(self, "land_sea_mask_land_threshold", land_threshold)
         object.__setattr__(self, "speed_risk_coefficient", speed_coefficient)
         object.__setattr__(self, "minimum_speed_factor", minimum_speed_factor)
+        object.__setattr__(
+            self,
+            "optional_vessel_traffic_weight",
+            optional_vessel_traffic_weight,
+        )
 
 
 @dataclass(frozen=True, slots=True)

@@ -40,6 +40,8 @@ REQUIRED_FORMAL_DATA_TYPES = frozenset(
     }
 )
 
+OPTIONAL_FORMAL_DATA_TYPES = frozenset({"vessel_traffic"})
+
 
 class CoverageLike(Protocol):
     complete: bool

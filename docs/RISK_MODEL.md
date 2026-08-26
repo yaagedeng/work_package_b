@@ -34,3 +34,22 @@
 `experimental_unverified`。P1 已完成固定哈希 weights-only CPU 接收、safetensors 转换和单步
 短测；它仍缺独立验证和 cadence，详细证据见 [静态审计](DELIVERED_CNN_MODEL_AUDIT.md)，后续
 只能走 [隔离后端方案](DELIVERED_CNN_INTEGRATION_PLAN.md)，不能覆盖本规则基线的身份或摘要。
+# Final comprehensive model handoff
+
+The final delivery configuration is stored in
+`configs/models/final_comprehensive_risk_v1.json`. It uses
+`model_version="final_comprehensive_risk_model.v1"` and
+`calibration_status="trained_internal_validated"`.
+
+The packaged model assets live in
+`models/final_comprehensive_risk_model_v1/` and are verified through
+`arctic_route_risk.modeling.verify_final_model_assets()`.
+
+The model can consume the optional A-side `vessel_traffic` frame when present.
+The expected variable is `vessel_traffic_risk` on the same route/time/grid
+semantics as other prepared A frames. Missing traffic data is allowed and does
+not fail the B build; present traffic data is blended as a small risk feature so
+that historical or simulated channel traffic can support later real-time risk
+prediction without changing C's RiskFrame v2 schema.
+
+See `docs/FINAL_DELIVERY_MODEL.md` for the full A-B-C delivery explanation.

@@ -44,3 +44,18 @@ generation、as-of、运行身份和模型摘要都与原完整窗口一致。�
 C 的正式 `execute()` 会在租约内再次取得同一 committed window，将帧经 C canonical codec
 编码/解码为私有快照，再从该快照重建规划输入；因此 prepare 后对暴露 xarray 的替换不会进入
 实际规划。B 的锁负责保证整个过程期间 active generation 不改变。
+# Final delivery note
+
+Work package B keeps the formal RiskFrame v2 payload stable for work package C.
+The only formal payload variables are:
+
+- `risk_score`
+- `risk_level`
+- `hard_mask`
+- `confidence`
+- `environment_speed_factor`
+
+The optional `vessel_traffic` input from work package A is handled inside B as an
+input risk feature only. It does not add a new output variable to C. This keeps C
+compatible with the existing route-planning contract while allowing B to account
+for simulated or real-time channel traffic conditions when A provides them.

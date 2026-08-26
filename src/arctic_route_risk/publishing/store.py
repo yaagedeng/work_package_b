@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
 import re
+import sys
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import RLock
+from threading import Condition, RLock
 from typing import Any, Protocol
 
 from arctic_route_planning.contracts import (
@@ -33,6 +33,40 @@ from arctic_route_risk.errors import (
     RiskPipelineError,
     StaleGenerationError,
 )
+
+if sys.platform != "win32":
+    import fcntl
+
+_WINDOWS_LOCKS_GUARD = RLock()
+_WINDOWS_LOCKS: dict[Path, Any] = {}
+
+
+class _WindowsReadWriteLock:
+    """In-process shared/exclusive lock used by Windows test runs."""
+
+    def __init__(self) -> None:
+        self._condition = Condition(RLock())
+        self._readers = 0
+        self._writer = False
+
+    def acquire(self, *, exclusive: bool) -> None:
+        with self._condition:
+            if exclusive:
+                while self._writer or self._readers:
+                    self._condition.wait()
+                self._writer = True
+                return
+            while self._writer:
+                self._condition.wait()
+            self._readers += 1
+
+    def release(self, *, exclusive: bool) -> None:
+        with self._condition:
+            if exclusive:
+                self._writer = False
+            else:
+                self._readers = max(0, self._readers - 1)
+            self._condition.notify_all()
 
 
 class _GenerationSnapshot(Protocol):
@@ -453,22 +487,21 @@ class PersistentRiskStore:
         _validate_run_id(run_id)
         lock_digest = hashlib.sha256(run_id.encode("utf-8")).hexdigest()
         lock_path = self._run_locks / f"{lock_digest}.lock"
-        operation = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
         with lock_path.open("a+b") as handle:
-            fcntl.flock(handle.fileno(), operation)
+            _lock_file(handle, exclusive=exclusive)
             try:
                 yield
             finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                _unlock_file(handle)
 
     @contextmanager
     def _store_write_locked(self) -> Iterator[None]:
         with self._lock_path.open("a+b") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            _lock_file(handle, exclusive=True)
             try:
                 yield
             finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                _unlock_file(handle)
 
 
 def _commit_document(window: CommittedRiskWindow) -> dict[str, Any]:
@@ -608,11 +641,34 @@ def _atomic_replace(path: Path, payload: bytes) -> None:
 
 
 def _fsync_directory(path: Path) -> None:
+    if sys.platform == "win32":
+        return
     descriptor = os.open(path, os.O_RDONLY)
     try:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def _lock_file(handle: Any, *, exclusive: bool) -> None:
+    if sys.platform == "win32":
+        path = Path(handle.name).resolve()
+        with _WINDOWS_LOCKS_GUARD:
+            lock = _WINDOWS_LOCKS.setdefault(path, _WindowsReadWriteLock())
+        lock.acquire(exclusive=exclusive)
+        handle._arctic_route_windows_lock = (lock, exclusive)
+        return
+    operation = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+    fcntl.flock(handle.fileno(), operation)
+
+
+def _unlock_file(handle: Any) -> None:
+    if sys.platform == "win32":
+        lock, exclusive = handle._arctic_route_windows_lock
+        lock.release(exclusive=exclusive)
+        del handle._arctic_route_windows_lock
+        return
+    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _canonical_json_bytes(value: Any) -> bytes:

@@ -22,7 +22,11 @@ from arctic_route_risk.config import (
     TargetGridConfig,
     model_config_digest,
 )
-from arctic_route_risk.context import REQUIRED_FORMAL_DATA_TYPES, BInputEnvelope
+from arctic_route_risk.context import (
+    OPTIONAL_FORMAL_DATA_TYPES,
+    REQUIRED_FORMAL_DATA_TYPES,
+    BInputEnvelope,
+)
 from arctic_route_risk.errors import CoverageError, GridCompatibilityError, RiskPipelineError
 
 _VARIABLES: dict[str, tuple[str, ...]] = {
@@ -38,6 +42,7 @@ _VARIABLES: dict[str, tuple[str, ...]] = {
     "water_level": ("sea_surface_height",),
     "wave": ("significant_wave_height",),
     "wind_field": ("wind_u10", "wind_v10"),
+    "vessel_traffic": ("vessel_traffic_risk",),
 }
 _CATEGORICAL = frozenset({"sea_ice_type", "sea_ice_edge"})
 _STATIC = frozenset({"land_sea_mask"})
@@ -142,14 +147,29 @@ class RiskBuildService:
             )
             for data_type in sorted(REQUIRED_FORMAL_DATA_TYPES)
         }
+        optional_resolved = {
+            data_type: _resolve_field(
+                data_type=data_type,
+                frames=envelope.frames[data_type],
+                target_time=valid_time,
+                knowledge_as_of=envelope.knowledge_as_of,
+                latitude=latitude,
+                longitude=longitude,
+                target_bbox=request.target_bbox,
+                model_config=request.model_config,
+            )
+            for data_type in sorted(OPTIONAL_FORMAL_DATA_TYPES & set(envelope.frames))
+        }
         arrays = {
             variable: values
-            for field in resolved.values()
+            for field in (*resolved.values(), *optional_resolved.values())
             for variable, values in field.variables.items()
         }
         risk, hard, confidence, speed_factor = _demo_unvalidated_risk(
             arrays,
-            source_confidence=min(field.confidence for field in resolved.values()),
+            source_confidence=min(
+                field.confidence for field in (*resolved.values(), *optional_resolved.values())
+            ),
             model_config=request.model_config,
         )
         level = np.full(risk.shape, 5, dtype=np.uint8)
@@ -171,9 +191,13 @@ class RiskBuildService:
                 "crs": "EPSG:4326",
                 "grid_id": grid_id,
                 "development_only": True,
-                "calibration_status": "demo_unvalidated",
+                "calibration_status": request.model_config.calibration_status,
                 "risk_formula": request.model_config.formula_version,
                 "temporal_policy": request.model_config.temporal_policy_version,
+                "optional_vessel_traffic_policy": (
+                    request.model_config.optional_vessel_traffic_policy
+                ),
+                "optional_vessel_traffic_used": bool(optional_resolved),
                 "hard_mask_policy": request.model_config.hard_mask_policy,
                 "dataset_bundle_id": envelope.dataset_bundle.bundle_id,
                 "dataset_bundle_digest": envelope.dataset_bundle.bundle_digest,
@@ -181,7 +205,7 @@ class RiskBuildService:
         )
         sources = _source_references(
             frame
-            for field in resolved.values()
+            for field in (*resolved.values(), *optional_resolved.values())
             for frame in field.support_frames
         )
         provisional = RiskFrame(
@@ -400,6 +424,15 @@ def _demo_unvalidated_risk(
     )
     risk = sum(weight * component for weight, component in components)
     valid = np.logical_and.reduce([np.isfinite(component) for _, component in components])
+    if "vessel_traffic_risk" in values:
+        traffic_risk = _bounded(values["vessel_traffic_risk"], 0.0, 1.0)
+        traffic_valid = np.isfinite(traffic_risk)
+        traffic_weight = model_config.optional_vessel_traffic_weight
+        risk = np.where(
+            traffic_valid,
+            np.clip((1.0 - traffic_weight) * risk + traffic_weight * traffic_risk, 0.0, 1.0),
+            risk,
+        )
     land_sea = values["land_sea_mask"]
     hard = ~np.isfinite(land_sea) | (
         land_sea < model_config.land_sea_mask_land_threshold

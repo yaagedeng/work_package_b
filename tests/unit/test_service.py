@@ -20,6 +20,7 @@ from arctic_route_risk import (
     model_config_digest,
 )
 from arctic_route_risk.config import DemoRiskModelConfig
+from arctic_route_risk.modeling import verify_final_model_assets
 from arctic_route_risk.service import _demo_unvalidated_risk, _regrid_variable
 
 GENERATED = datetime(2026, 8, 2, tzinfo=UTC)
@@ -103,6 +104,19 @@ def test_versioned_default_configuration_is_the_runtime_policy() -> None:
     )
 
 
+def test_final_delivery_configuration_selects_trained_policy() -> None:
+    configuration = load_risk_build_configuration(
+        PROJECT_ROOT / "configs/models/final_comprehensive_risk_v1.json"
+    )
+
+    assert configuration.model_config.model_version == "final_comprehensive_risk_model.v1"
+    assert configuration.model_config.calibration_status == "trained_internal_validated"
+    assert (
+        configuration.model_config.formula_version
+        == "deterministic_environment_components_plus_vessel_traffic_v1"
+    )
+
+
 def test_v1_configuration_is_audit_only_and_not_implicitly_migrated() -> None:
     with pytest.raises(RiskPipelineError, match="fields differ"):
         load_risk_build_configuration(
@@ -183,6 +197,65 @@ def test_v2_default_preserves_v1_baseline_arrays() -> None:
             np.asarray(expected).astype(np.float32),
             np.asarray(observed).astype(np.float32),
         )
+
+
+def test_optional_vessel_traffic_blends_risk_without_schema_expansion() -> None:
+    values = {
+        "ice_concentration": np.full((2, 2), 0.2),
+        "ice_thickness": np.full((2, 2), 0.1),
+        "ice_type": np.full((2, 2), 1.0),
+        "ice_edge": np.zeros((2, 2)),
+        "ice_drift_u": np.zeros((2, 2)),
+        "ice_drift_v": np.zeros((2, 2)),
+        "significant_wave_height": np.full((2, 2), 1.0),
+        "ocean_current_u": np.zeros((2, 2)),
+        "ocean_current_v": np.zeros((2, 2)),
+        "wind_u10": np.full((2, 2), 5.0),
+        "wind_v10": np.zeros((2, 2)),
+        "air_temperature_2m": np.full((2, 2), 270.0),
+        "visibility": np.full((2, 2), 9_000.0),
+        "sea_surface_height": np.zeros((2, 2)),
+        "land_sea_mask": np.ones((2, 2)),
+    }
+    baseline_risk, *_ = _demo_unvalidated_risk(
+        values,
+        source_confidence=1.0,
+        model_config=DemoRiskModelConfig(),
+    )
+    traffic_values = dict(values)
+    traffic_values["vessel_traffic_risk"] = np.array([[0.0, 0.5], [1.0, np.nan]])
+    traffic_risk, hard, confidence, speed = _demo_unvalidated_risk(
+        traffic_values,
+        source_confidence=1.0,
+        model_config=DemoRiskModelConfig(),
+    )
+
+    expected = np.where(
+        np.isfinite(traffic_values["vessel_traffic_risk"]),
+        0.92 * baseline_risk + 0.08 * traffic_values["vessel_traffic_risk"],
+        baseline_risk,
+    )
+    np.testing.assert_allclose(traffic_risk, expected)
+    assert hard.shape == confidence.shape == speed.shape == baseline_risk.shape
+
+
+def test_final_model_assets_are_present_and_verifiable() -> None:
+    manifest = verify_final_model_assets()
+
+    assert manifest.model_version == "final_comprehensive_risk_model.v1"
+    assert manifest.calibration_status == "trained_internal_validated"
+    assert {asset.file for asset in manifest.route_models} == {
+        "final_comprehensive_risk_model_general_arctic_routes.joblib",
+        "final_comprehensive_risk_model_offshore_murmansk_to_offshore_dikson.joblib",
+        "final_comprehensive_risk_model_tromso_to_svalbard.joblib",
+    }
+    assert manifest.c_contract_output == (
+        "risk_score",
+        "risk_level",
+        "hard_mask",
+        "confidence",
+        "environment_speed_factor",
+    )
 
 
 def test_v2_runtime_uses_configured_confidence_mask_and_speed_policies(

@@ -10,7 +10,11 @@ from arctic_route_risk.config import (
     load_risk_build_configuration,
     model_config_digest,
 )
-from arctic_route_risk.context import REQUIRED_FORMAL_DATA_TYPES, BInputEnvelope
+from arctic_route_risk.context import (
+    OPTIONAL_FORMAL_DATA_TYPES,
+    REQUIRED_FORMAL_DATA_TYPES,
+    BInputEnvelope,
+)
 from arctic_route_risk.errors import (
     CoverageError,
     GridCompatibilityError,
@@ -25,13 +29,19 @@ from arctic_route_risk.modeling import (
     MODEL_OUTPUT_INVALID,
     MODEL_RUNTIME_UNAVAILABLE,
     LegacyCnnOneStepBackend,
+    FinalModelAsset,
+    FinalModelManifest,
     ModelArtifactManifest,
     ModelArtifactPolicy,
     RiskModelBackend,
     RiskModelInput,
     RiskModelOutput,
     RuleBaselineBackend,
+    default_final_model_dir,
     intake_legacy_cnn_zip,
+    load_final_model_assets,
+    load_final_model_manifest,
+    verify_final_model_assets,
 )
 from arctic_route_risk.publishing import PersistentRiskStore
 from arctic_route_risk.service import RiskBuildRequest, RiskBuildService
@@ -41,6 +51,7 @@ __all__ = [
     "MODEL_INPUT_INCOMPATIBLE",
     "MODEL_OUTPUT_INVALID",
     "MODEL_RUNTIME_UNAVAILABLE",
+    "OPTIONAL_FORMAL_DATA_TYPES",
     "REQUIRED_FORMAL_DATA_TYPES",
     "BInputEnvelope",
     "CoverageError",
@@ -48,6 +59,8 @@ __all__ = [
     "GridCompatibilityError",
     "InputIdentityError",
     "LegacyCnnOneStepBackend",
+    "FinalModelAsset",
+    "FinalModelManifest",
     "ModelArtifactManifest",
     "ModelArtifactPolicy",
     "PersistentRiskStore",
@@ -65,9 +78,13 @@ __all__ = [
     "StaleGenerationError",
     "TargetGridConfig",
     "TemporalMethodConfidenceConfig",
+    "default_final_model_dir",
     "intake_legacy_cnn_zip",
     "load_risk_build_configuration",
+    "load_final_model_assets",
+    "load_final_model_manifest",
     "model_config_digest",
+    "verify_final_model_assets",
 ]
 
 __version__ = "0.2.0"

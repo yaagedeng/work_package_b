@@ -1,0 +1,53 @@
+{
+    "schema_version":  "b.final-model-asset-manifest.v1",
+    "model_version":  "final_comprehensive_risk_model.v1",
+    "calibration_status":  "trained_internal_validated",
+    "route_models":  [
+                         {
+                             "file":  "final_comprehensive_risk_model_general_arctic_routes.joblib",
+                             "size_bytes":  35022505,
+                             "sha256":  "9b59396185d105fcb9f0bbf9df188c5e82287cffd72bd2bb1224c445d7b0749d"
+                         },
+                         {
+                             "file":  "final_comprehensive_risk_model_offshore_murmansk_to_offshore_dikson.joblib",
+                             "size_bytes":  35022534,
+                             "sha256":  "1910552481cddbb801153fcb8f3c8f5e12ad96bdafdca7982ffce58c52ca7f16"
+                         },
+                         {
+                             "file":  "final_comprehensive_risk_model_tromso_to_svalbard.joblib",
+                             "size_bytes":  35022534,
+                             "sha256":  "923edcbd85fb5f135cfe80d564b7f8f3a3c6065ac11d5025fddbfb13ac8402fb"
+                         }
+                     ],
+    "c_contract_output":  [
+                              "risk_score",
+                              "risk_level",
+                              "hard_mask",
+                              "confidence",
+                              "environment_speed_factor"
+                          ],
+    "optional_input":  "vessel_traffic_risk",
+    "evaluation_summary":  {
+                               "offshore_murmansk_to_offshore_dikson":  {
+                                                                            "rows":  12,
+                                                                            "mean_rmse":  0.00102,
+                                                                            "mean_mae":  0.000881,
+                                                                            "q90_coverage":  1,
+                                                                            "passability_accuracy":  0.833297,
+                                                                            "high_risk_grid_count":  0
+                                                                        },
+                               "tromso_to_svalbard":  {
+                                                          "rows":  12,
+                                                          "mean_rmse":  0.000905,
+                                                          "mean_mae":  0.000364,
+                                                          "q90_coverage":  1,
+                                                          "passability_accuracy":  0.81526,
+                                                          "high_risk_grid_count":  0
+                                                      }
+                           },
+    "notes":  [
+                  "模型权重来自项目内已训练的最终综合风险模型。",
+                  "正式B到C的RiskFrame v2输出字段保持不变。",
+                  "高风险样本较少，极端高风险识别仍需在后续实测数据中持续回测。"
+              ]
+}
